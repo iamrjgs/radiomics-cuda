@@ -1,9 +1,27 @@
 # radiomics-cuda
 
-A planned GPU radiomics library that reproduces PyRadiomics' original features, with voxel-based
-feature maps computed in parallel.
+PyRadiomics' original features on the CPU or an NVIDIA GPU, with voxel-based feature maps computed
+in parallel. [How the maps work](docs/feature-maps.md).
 
-**Status: validation harness only.** `src/radiomics_cuda` is a placeholder that returns zeros.
+| Backend | Status |
+|---|---|
+| `cpu` | Matches PyRadiomics on every check run so far |
+| `cuda` | **Preliminary: never run on a real GPU.** Compiles to NVIDIA code with clang; passes the checks in emulation |
+| `emulated` | The GPU source run on the CPU. For testing only |
+
+```python
+import radiomics_cuda as rc
+s = dict(binWidth=25, kernelRadius=1, maskedKernel=True)
+maps = rc.extract_feature_maps(image, mask, spacing, s)   # arrays are (z, y, x)
+values = rc.extract_features(image, mask, spacing, s | {"classes": ("glcm", "shape")})
+```
+
+`device="cpu" | "cuda" | "emulated"` or `$RADIOMICS_CUDA_DEVICE` selects the backend. The default is the
+GPU when there is one. The library is compiled on first use (g++ with OpenMP; nvcc for the GPU).
+
+**On a GPU machine, start with `scripts/validate_gpu.sh`.**
+
+Not supported yet: `weightingNorm` for maps; image filters, resampling and file reading.
 
 ## Requirements being checked
 
@@ -14,25 +32,18 @@ feature maps computed in parallel.
 
 The error is relative when the reference is above 1 in magnitude and absolute below that. A missing,
 extra, NaN or infinite value fails unless PyRadiomics gives the same. The rules are in
-`validation/compare.py`.
+`validation/compare.py`. Both libraries receive identical preprocessed arrays, so any disagreement
+comes from the features.
 
 ## Quick start
 
-Needs git, a C compiler, Python 3.10+, numpy, scipy and pytest.
+Needs git, g++, Python 3.10+, numpy, scipy and pytest.
 
 ```
 python scripts/setup_deps.py                          # PyRadiomics + IBSI images, into .deps/
-python -m pytest                                      # harness self-tests + smoke tier
+python -m pytest                                      # all tests + smoke tier
 python -m validation.run --tier smoke --jobs 4        # report in reports/latest/report.md
 ```
-
-## Plugging in the real library
-
-1. Replace the two function bodies in `src/radiomics_cuda/__init__.py`. Their docstrings are the contract.
-2. Set `IS_PLACEHOLDER = False`.
-
-Until then, results are labelled PLACEHOLDER, pytest reports xfail, and the runner exits with 2.
-Both libraries receive identical preprocessed arrays, so any disagreement comes from the features.
 
 ## What is compared
 
@@ -66,8 +77,11 @@ GPU machine and it is reused.
 - **IBSI settings use IBSI gray levels**, passed to both libraries as `levels`, because PyRadiomics
   starts fixed-width bins at a different value. The other suites use each library's own binning.
 - **Phase 3 has no published feature values.** IBSI measured reproducibility between programs, so the
-  harness reports the same statistic. Preprocessing follows the IBSI 2 manual, table 6.4. That table
-  gives no discretisation; **32 bins is an assumption** (`SARCOMA_PRE` in `validation/cases.py`).
+  harness reports the same statistic. Settings follow table E3 of the IBSI 1 supplement. **The MR
+  files are divided by 1000 first**: the table's bin size of 0.05 assumes fat-normalised intensities,
+  while the files hold integers with fat near 1000. This factor is inferred (`SARCOMA_PRE`).
+- **MCC differs by up to 2.4e-5** on large ROIs. PyRadiomics adds a small constant to a denominator
+  that can be almost as small; radiomics-cuda returns the exact value.
 - **Not covered:** features PyRadiomics marks deprecated, IBSI features it lacks, and IBSI's per-slice
   2D averages, which it cannot compute.
 - **1e-4 is lenient for tiny values** such as NGTDM Coarseness. `agreement.csv` has a purely relative
@@ -79,4 +93,5 @@ GPU machine and it is reused.
 
 - PyRadiomics, pinned commit `8ed57938` (BSD-3-Clause), fetched, not included.
 - Images: github.com/theibsi/data_sets, fetched, not included. The lung CT is CC BY-NC 3.0.
+- Marching cubes table: copied from PyRadiomics, license in `native/shape_tables.h`.
 - IBSI values: transcribed from the MIRP test suite by `scripts/build_ibsi_reference.py`.

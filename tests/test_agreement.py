@@ -1,10 +1,8 @@
-"""radiomics-cuda vs PyRadiomics and vs IBSI. xfails while the placeholder is in place.
+"""radiomics-cuda vs PyRadiomics and vs IBSI.
 
     pytest tests/test_agreement.py --tier standard
+    RADIOMICS_CUDA_DEVICE=cuda pytest tests/test_agreement.py      # or emulated, cpu
 """
-import pytest
-
-import radiomics_cuda
 from validation import cases, run
 
 
@@ -15,8 +13,6 @@ def pytest_generate_tests(metafunc):
     metafunc.parametrize("suite,subject,config", p)
 
 
-@pytest.mark.xfail(radiomics_cuda.IS_PLACEHOLDER, reason="radiomics-cuda is a placeholder",
-                   strict=False)
 def test_agreement(suite, subject, config, tier):
     r = run.run_case(suite, subject, config, tier)
     bad = [(x["feature"], x["error"]) for x in r["agreement"] if not x["ok"]]

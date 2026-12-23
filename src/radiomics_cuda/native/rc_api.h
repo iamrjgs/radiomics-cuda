@@ -1,0 +1,20 @@
+// C interface. Both shared libraries export exactly these functions; _native.py loads one.
+#pragma once
+#include "rc_segment.h"
+#include "rc_voxel.h"
+
+extern "C" {
+// Number of usable devices: 1 for the CPU library, GPUs for the CUDA one. 0 = cannot run here.
+int rc_device_count();
+// Last error message, or "".
+const char* rc_error();
+// Maps at `n` voxels (z, y, x triples). out: [N_MAP_FEATURES][n]. Returns 0 on success.
+int rc_maps(const rc::MapParams* P, const int* coords, long n, double* out);
+// Texture features of the whole ROI. out: [N_MAP_FEATURES]; first order is not touched.
+int rc_segment(const rc::SegmentParams* P, double* out);
+// First-order features of the whole ROI. `values` is sorted in place.
+int rc_firstorder(double* values, long n, double* level_counts, int L, double shift,
+                  double voxel_volume, double* out);
+int rc_shape3d(const unsigned char* mask, int nz, int ny, int nx, const double* spacing, double* out);
+int rc_shape2d(const unsigned char* mask, int ny, int nx, const double* spacing, double* out);
+}

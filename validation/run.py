@@ -6,8 +6,9 @@
 
 PyRadiomics results are cached in .cache/, keyed by the exact input, settings and version, so
 they can be computed on a cheap CPU machine and copied to the GPU one. Exit code: 0 = no
-failure; 1 = failure; 2 = radiomics-cuda is still the placeholder (add --allow-placeholder
-to get 0).
+failure; 1 = failure; 2 = radiomics-cuda is a placeholder (add --allow-placeholder to get 0).
+
+$RADIOMICS_CUDA_DEVICE selects the backend: cpu, cuda or emulated.
 """
 from __future__ import annotations
 
@@ -113,7 +114,7 @@ def run_case(suite, subject, config, tier, reference_only=False, map_voxels=None
         out["ibsi_pyradiomics"] = check_ibsi(ref, config.id)
     if not reference_only:
         lib = backend("radiomics-cuda")
-        out["placeholder"] = lib.placeholder
+        out["placeholder"], out["device"] = lib.placeholder, lib.device
         got = lib.maps(p, settings, coords) if is_map else lib.features(p, settings)
         out["agreement"] = compare.compare(got, ref,
                                            compare.MAP_TOL if is_map else compare.FEATURE_TOL)
@@ -157,9 +158,12 @@ def phase3_icc(results):
 def write_report(results, out, tier):
     out.mkdir(parents=True, exist_ok=True)
     placeholder = any(r.get("placeholder") for r in results)
+    device = next((r["device"] for r in results if r.get("device")), None)
     crashed = [r for r in results if "crashed" in r]
     good = [r for r in results if "crashed" not in r]
     L = ["# Validation report", "", f"Tier `{tier}`, {len(results)} image/configuration pairs."]
+    if device:
+        L.append(f"radiomics-cuda backend: `{device}`.")
     if placeholder:
         L += ["", "> **radiomics-cuda is the placeholder.** Its columns show PLACEHOLDER, "
               "not a result."]

@@ -76,6 +76,8 @@ def prepare(image, mask, spacing, pre, margin=0):
     """Apply preprocessing options ``pre`` and crop to the ROI plus ``margin`` voxels."""
     pre = dict(pre or {})
     mask = mask > 0.5
+    if pre.get("scale"):
+        image = image * pre["scale"]
     if pre.get("largest_slice"):
         k = int(np.argmax(mask.sum((1, 2))))
         image, mask = image[k : k + 1], mask[k : k + 1]

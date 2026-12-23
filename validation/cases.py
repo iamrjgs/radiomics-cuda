@@ -96,14 +96,16 @@ CT_CONFIGS = {
     "E": dict(spacing=(2.0,) * 3, order=3, round=True, range=(-1000, 400), sigma=3.0,
               levels=dict(bin_count=32)),
 }
-# Sarcoma cohort: resampling, rounding and re-segmentation from IBSI 2 manual table 6.4.
-# ASSUMPTION: that table gives no discretisation, and the IBSI 1 phase 3 configuration is in
-# a paywalled appendix. 32 bins is used, as in IBSI configurations B, D and E.
+# Sarcoma cohort: table E3 of the IBSI 1 supplement (Zwanenburg et al., Radiology 2020).
+# MR: the table's bin size (0.05) is for intensities normalised to subcutaneous fat. The published
+# NIfTI files hold integers in which fat is ~1000 (99th percentile 1025-1072 in the first 12
+# patients), so they are divided by 1000. That factor is inferred, not documented.
 SARCOMA_PRE = {
     "CT": dict(spacing=(1.0,) * 3, order=3, round=True, range=(-200, 200),
-               levels=dict(bin_count=32)),
-    "PET": dict(spacing=(3.0,) * 3, order=3, range=(0, None), levels=dict(bin_count=32)),
-    "MR_T1": dict(spacing=(1.0,) * 3, order=3, range=(0, None), levels=dict(bin_count=32)),
+               levels=dict(bin_width=10.0)),
+    "PET": dict(spacing=(3.0,) * 3, order=3, range=(0, None), levels=dict(bin_width=0.25)),
+    "MR_T1": dict(scale=0.001, spacing=(1.0,) * 3, order=3, range=(0, None),
+                  levels=dict(bin_width=0.05)),
 }
 
 
@@ -116,8 +118,8 @@ def ibsi_configs(s: Subject):
                 for c, p in CT_CONFIGS.items()
                 for a in (("2.5d_avg", "2.5d_mrg") if c in "AB" else ("3d_avg", "3d_mrg"))]
     if s.group == "sarcoma":
-        return [Config("phase3/3d_mrg", SARCOMA_PRE[s.modality],
-                       dict(classes=ALL, **AGG["3d_mrg"]))]
+        return [Config("phase3/3d_avg", SARCOMA_PRE[s.modality],
+                       dict(classes=ALL, **AGG["3d_avg"]))]
     return []
 
 

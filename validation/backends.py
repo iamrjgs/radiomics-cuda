@@ -186,7 +186,7 @@ class PyRadiomics:
 
 
 class RadiomicsCuda:
-    """Adapter for src/radiomics_cuda. Nothing here changes when the real library lands."""
+    """Adapter for src/radiomics_cuda. $RADIOMICS_CUDA_DEVICE selects cpu, cuda or emulated."""
 
     name = "radiomics-cuda"
 
@@ -199,6 +199,7 @@ class RadiomicsCuda:
         self.lib = radiomics_cuda
         self.placeholder = bool(radiomics_cuda.IS_PLACEHOLDER)
         self.version = radiomics_cuda.__version__
+        self.device = radiomics_cuda._native.load().target
 
     def features(self, p, settings):
         r = self.lib.extract_features(p.image, p.mask, p.spacing, dict(settings),
@@ -206,7 +207,9 @@ class RadiomicsCuda:
         return {k: float(v) for k, v in r.items()}
 
     def maps(self, p, settings, coords):
-        r = self.lib.extract_feature_maps(p.image, p.mask, p.spacing, dict(settings))
+        # The full map when every ROI voxel is checked; only the sampled voxels otherwise
+        part = {} if len(coords) == p.mask.sum() else dict(voxels=coords)
+        r = self.lib.extract_feature_maps(p.image, p.mask, p.spacing, dict(settings), **part)
         out = {}
         for k, m in r.items():
             m = np.asarray(m)
