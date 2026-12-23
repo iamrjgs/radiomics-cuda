@@ -17,6 +17,7 @@ struct __threadIdx{ __declspec(property(get=gx)) int x; static __device__ int gx
 struct __blockIdx{ __declspec(property(get=gx)) int x; static __device__ int gx(){return __nvvm_read_ptx_sreg_ctaid_x();}};
 struct __blockDim{ __declspec(property(get=gx)) int x; static __device__ int gx(){return __nvvm_read_ptx_sreg_ntid_x();}};
 extern const __device__ __threadIdx threadIdx; extern const __device__ __blockIdx blockIdx; extern const __device__ __blockDim blockDim;
+__device__ void __trap();
 __device__ inline unsigned atomicAdd(unsigned*p,unsigned v){return __nvvm_atom_add_gen_i(( int*)p,v);}
 __device__ inline double atomicAdd(double*p,double v){return __atomic_fetch_add(p,v,__ATOMIC_RELAXED);}
 __device__ inline int atomicMin(int*p,int v){return __nvvm_atom_min_gen_i(p,v);}

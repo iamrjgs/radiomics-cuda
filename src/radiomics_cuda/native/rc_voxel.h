@@ -57,7 +57,7 @@ RC_HD void voxel_features(const MapParams& P, Vec3 c, Arena mem, Arr<double> out
            stack = mem.take<int>(full);
 
 #ifdef RC_DEBUG
-  if (mem.used != map_scratch_bytes(P.radius, P.flat_axis)) __builtin_trap();
+  if (mem.used != map_scratch_bytes(P.radius, P.flat_axis)) RC_TRAP();
 #endif
 
   // ---- 1. Load the window once; everything below works on this local copy

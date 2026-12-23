@@ -46,6 +46,7 @@ def build(target, extra=()):
     else:
         raise ValueError(f"unknown target {target!r}, expected one of {TARGETS}")
     r = subprocess.run(cmd, capture_output=True, text=True)
+    out.with_suffix(".log").write_text(f"$ {' '.join(cmd)}\nexit code {r.returncode}\n{r.stdout}{r.stderr}")
     if r.returncode:
         raise RuntimeError(f"{' '.join(cmd)}\n{r.stderr}")
     if r.stderr.strip():
@@ -98,6 +99,13 @@ class Library:
 
     def device_count(self):
         return self.lib.rc_device_count()
+
+    def map_stats(self):
+        """How the last map call went; see rc_map_stats in rc_api.h."""
+        v = (C.c_double * 8)()
+        self.lib.rc_map_stats(v)
+        return dict(zip(("setup_s", "kernel_s", "copy_back_s", "reorder_s", "batch", "launches",
+                         "block_size", "free_bytes"), v))
 
     def call(self, name, *args):
         if getattr(self.lib, name)(*args):

@@ -8,6 +8,9 @@ extern "C" {
 int rc_device_count();
 // Last error message, or "".
 const char* rc_error();
+// How the last rc_maps call went: seconds for setup, kernels, copying back and reordering, then
+// voxels per launch, launches, threads per block, free device memory in bytes. Zeros on the CPU.
+void rc_map_stats(double out[8]);
 // Maps at `n` voxels (z, y, x triples). out: [N_MAP_FEATURES][n]. Returns 0 on success.
 int rc_maps(const rc::MapParams* P, const int* coords, long n, double* out);
 // Texture features of the whole ROI. out: [N_MAP_FEATURES]; first order is not touched.

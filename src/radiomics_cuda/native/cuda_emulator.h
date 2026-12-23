@@ -1,7 +1,6 @@
 // Lets cuda.cu be compiled by an ordinary C++ compiler and run on the CPU, for testing only.
 //
-// Each kernel launch becomes a loop over the GPU threads, in a scrambled order, on several CPU
-// threads at once. Atomics are real atomics. This checks the kernels'
+// Each kernel launch becomes a loop over the GPU threads, shared by several CPU threads. Atomics are real atomics. This checks the kernels'
 // logic, indexing, scratch layout and independence from thread order. It cannot check anything
 // about the hardware: speed, stack and memory limits, drivers, or the device math library.
 #pragma once
@@ -19,7 +18,7 @@
 
 struct EmuDim { int x; };
 static thread_local EmuDim threadIdx, blockIdx;
-static const EmuDim blockDim = {64};
+static EmuDim blockDim = {64};
 
 typedef int cudaError_t;
 enum { cudaSuccess = 0, cudaErrorMemoryAllocation = 2 };
@@ -58,23 +57,22 @@ inline int atomicMin(int* p, int v) {
   return o;
 }
 
-// std::thread rather than OpenMP so that ThreadSanitizer understands it
-template <class F> void emu_launch(long n, F f) {
-  const long blocks = (n + blockDim.x - 1) / blockDim.x;
-  long step = 7919;  // a prime: visits every block once, far from in order
-  while (blocks % step == 0) step += 2;
-  std::atomic<long> next{0};
+// std::thread rather than OpenMP so that ThreadSanitizer understands it. Workers take single GPU
+// threads, highest first, so neighbours run at the same time on different CPU threads, and
+// anything they wrongly share gets corrupted here as it would on a GPU.
+template <class F> void emu_launch(long n, int block, F f) {
+  blockDim.x = block;
+  const long total = (n + block - 1) / block * block;
+  std::atomic<long> next{total};
   auto worker = [&] {
-    for (long k; (k = next.fetch_add(1, std::memory_order_relaxed)) < blocks;)
-      for (int t = blockDim.x - 1; t >= 0; t--) {
-        blockIdx.x = (int)(k * step % blocks);
-        threadIdx.x = t;
-        f();
-      }
+    for (long k; (k = next.fetch_sub(1, std::memory_order_relaxed)) > 0;) {
+      blockIdx.x = (int)((k - 1) / block);
+      threadIdx.x = (int)((k - 1) % block);
+      f();
+    }
   };
   std::vector<std::thread> pool;
-  const long workers = blocks < 8 ? blocks : 8;
-  for (long w = 0; w < workers; w++) pool.emplace_back(worker);
+  for (long w = 0; w < (total < 8 ? total : 8); w++) pool.emplace_back(worker);
   for (auto& w : pool) w.join();
 }
-#define RC_LAUNCH(kernel, n, ...) emu_launch((n), [&] { kernel(__VA_ARGS__); })
+#define RC_LAUNCH(kernel, n, ...) emu_launch((n), block_size(), [&] { kernel(__VA_ARGS__); })

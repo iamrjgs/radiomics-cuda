@@ -19,7 +19,19 @@ values = rc.extract_features(image, mask, spacing, s | {"classes": ("glcm", "sha
 `device="cpu" | "cuda" | "emulated"` or `$RADIOMICS_CUDA_DEVICE` selects the backend. The default is the
 GPU when there is one. The library is compiled on first use (g++ with OpenMP; nvcc for the GPU).
 
-**On a GPU machine, start with `scripts/validate_gpu.sh`.**
+## Testing on a GPU machine
+
+Needs an NVIDIA driver, the CUDA toolkit (`nvcc`), g++, git and Python 3.10+.
+
+```
+git clone https://github.com/iamrjgs/radiomics-cuda && cd radiomics-cuda
+pip install numpy scipy
+python3 scripts/gpu_report.py            # add --quick for a first check of build and correctness
+```
+
+It builds everything, compares the GPU with the CPU backend and with PyRadiomics, measures speed, and
+writes **one file**, `gpu_report_*.zip`, for troubleshooting. Crashes and hangs are recorded and do not
+stop it. For the next round: `git pull`, then run it again. `--only large tuning` runs selected stages.
 
 Not supported yet: `weightingNorm` for maps; image filters, resampling and file reading.
 

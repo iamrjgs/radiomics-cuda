@@ -23,6 +23,13 @@
 #define RC_HD inline
 #endif
 
+// Stops the kernel (or process) when a debug check fails
+#ifdef __CUDA_ARCH__
+#define RC_TRAP() __trap()
+#else
+#define RC_TRAP() __builtin_trap()
+#endif
+
 namespace rc {
 
 constexpr double EPS = 2.220446049250313e-16;  // numpy.spacing(1), used by PyRadiomics
@@ -48,7 +55,7 @@ struct Arr {
 #endif
   RC_HD T& operator[](size_t i) const {
 #ifdef RC_DEBUG
-    if (i >= len) __builtin_trap();
+    if (i >= len) RC_TRAP();
 #endif
 #ifdef RC_STRIDED
     return p[i * stride];

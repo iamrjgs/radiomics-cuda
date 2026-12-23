@@ -8,6 +8,7 @@ using namespace rc;
 
 int rc_device_count() { return 1; }
 const char* rc_error() { return ""; }
+void rc_map_stats(double out[8]) { std::fill(out, out + 8, 0.0); }
 
 int rc_maps(const MapParams* P, const int* coords, long n, double* out) {
 #pragma omp parallel

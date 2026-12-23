@@ -8,13 +8,17 @@
 #include "cuda_emulator.h"
 #else
 #include <cuda_runtime.h>
-#define RC_LAUNCH(kernel, n, ...) kernel<<<(int)(((n) + 63) / 64), 64>>>(__VA_ARGS__)
+#define RC_LAUNCH(kernel, n, ...) \
+  kernel<<<(int)(((n) + block_size() - 1) / block_size()), block_size()>>>(__VA_ARGS__)
 #endif
 
 #define RC_STRIDED  // interleave per-voxel arrays; see Arr in rc_core.h
 #include "rc_api.h"
 #include "rc_shape.h"
 
+#include <stdlib.h>
+
+#include <chrono>
 #include <string>
 
 using namespace rc;
@@ -25,6 +29,25 @@ using namespace rc;
 namespace {
 
 std::string g_error;
+double g_stats[8];
+
+// Tuning knobs for experiments; results must not depend on them
+long env_or(const char* name, long fallback) {
+  const char* e = getenv(name);
+  const long v = e ? atol(e) : 0;
+  return v > 0 ? v : fallback;
+}
+int block_size() { return (int)env_or("RC_BLOCK_SIZE", 64); }  // GPU threads per block
+
+struct Clock {
+  std::chrono::steady_clock::time_point t = std::chrono::steady_clock::now();
+  double lap() {
+    const auto now = std::chrono::steady_clock::now();
+    const double s = std::chrono::duration<double>(now - t).count();
+    t = now;
+    return s;
+  }
+};
 
 struct Failure { std::string what; };
 
@@ -75,6 +98,8 @@ int guarded(F f) {
 
 const char* rc_error() { return g_error.c_str(); }
 
+void rc_map_stats(double out[8]) { std::copy(g_stats, g_stats + 8, out); }
+
 int rc_device_count() {
   int n = 0;
   return cudaGetDeviceCount(&n) == cudaSuccess ? n : 0;
@@ -93,6 +118,8 @@ __global__ void map_kernel(MapParams P, const int* coords, long n, long stride, 
 
 int rc_maps(const MapParams* host, const int* coords, long n, double* out) {
   return guarded([&] {
+    std::fill(g_stats, g_stats + 8, 0.0);
+    Clock clock;
     MapParams P = *host;
     const size_t N = (size_t)P.nz * P.ny * P.nx;
     Dev<double> image(P.image, N);
@@ -109,7 +136,7 @@ int rc_maps(const MapParams* host, const int* coords, long n, double* out) {
     size_t free_bytes = 0, total_bytes = 0;
     check(cudaMemGetInfo(&free_bytes, &total_bytes), "querying memory");
     long batch = (long)(free_bytes / 10 * 8 / per_voxel);
-    if (batch > (1 << 20)) batch = 1 << 20;  // keeps single launches short
+    batch = std::min(batch, env_or("RC_MAX_BATCH", 1 << 20));  // keeps single launches short
     if (batch > n) batch = n;
     if (batch < 1) throw Failure{"not enough device memory for one voxel"};
 
@@ -117,15 +144,21 @@ int rc_maps(const MapParams* host, const int* coords, long n, double* out) {
     Dev<double> result((size_t)batch * N_MAP_FEATURES);
     Dev<int> where((size_t)batch * 3);
     std::vector<double> host_result((size_t)batch * N_MAP_FEATURES);
+    g_stats[0] = clock.lap();
+    g_stats[4] = (double)batch; g_stats[6] = block_size(); g_stats[7] = (double)free_bytes;
     for (long at = 0; at < n; at += batch) {
       const long m = n - at < batch ? n - at : batch;
       check(cudaMemcpy(where.p, coords + 3 * at, m * 3 * sizeof(int), cudaMemcpyHostToDevice),
             "copying coordinates");
       RC_LAUNCH(map_kernel, m, P, where.p, m, batch, scratch.p, result.p);
       finish("map kernel");
+      g_stats[1] += clock.lap();
       result.get(host_result.data(), host_result.size());
+      g_stats[2] += clock.lap();
       for (int f = 0; f < N_MAP_FEATURES; f++)
         std::copy_n(&host_result[(size_t)f * batch], m, out + (size_t)f * n + at);
+      g_stats[3] += clock.lap();
+      g_stats[5]++;
     }
   });
 }
