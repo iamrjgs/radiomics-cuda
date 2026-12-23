@@ -385,7 +385,11 @@ def environment(rep, device):
         "python": sys.version, "packages": sh([sys.executable, "-m", "pip", "list"]),
         "cpu": "\n".join(cpu), "memory": sh("free -g"), "disk": sh("df -h ."), "limits": sh("ulimit -a"),
         "variables": "\n".join(f"{k}={v}" for k, v in sorted(os.environ.items())
-                               if k.startswith(("CUDA", "NVCC", "NVIDIA_VISIBLE", "RADIOMICS", "RC_", "OMP_"))),
+                               if k.startswith(("CUDA", "NVCC", "NVIDIA_VISIBLE", "RADIOMICS", "RC_", "OMP_", "TMPDIR",
+                                                "SLURM_CPUS", "SLURM_MEM", "SINGULARITY_NAME",
+                                                "APPTAINER_NAME"))),
+        "temporary folder": sh('echo "TMPDIR=$TMPDIR"; ls -ld "${TMPDIR:-/tmp}"; df -h "${TMPDIR:-/tmp}"'),
+        "cpus available": str(len(os.sched_getaffinity(0))),
     }.items())
     rep.files["local_changes.diff"] = sh("git diff HEAD")
 
@@ -397,17 +401,12 @@ def build(rep, target, extra=(), build_dir=None, label=None):
         _native.BUILD = build_dir
     t, ok, note = time.time(), True, ""
     try:
-        try:
-            _native.build(target, extra)
-        except RuntimeError as e:
-            if target != "cuda" or "unsupported" not in str(e).lower():
-                raise
-            note = "needed -allow-unsupported-compiler; "
-            _native.build(target, [*extra, "-allow-unsupported-compiler"])
+        _native.build(target, extra)
     except Exception as e:
         ok = False
-        lines = [x for x in str(e).splitlines() if "error" in x.lower()] or str(e).splitlines()
-        note += lines[0][:200]
+        lines = [x for x in str(e).splitlines() if not x.startswith("$ ") and x.strip()]
+        note = next((x for x in lines if "error" in x.lower() or "fatal" in x.lower()),
+                    lines[-1] if lines else type(e).__name__)[:200]
         rep.files[f"{label}.error.txt"] = str(e)
     log = _native.library(target).with_suffix(".log")
     if log.exists():

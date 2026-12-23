@@ -56,3 +56,28 @@ def test_a_crash_is_traced_to_its_cases(copy):
     s = stages["small"]
     assert s["status"] == "CRASHED" and s["result"]["finished"]
     assert [x["case"] for x in s["stopped"]] == ["digital r3_masked", "digital r3_unmasked"]
+
+
+FAKE_NVCC = """#!/bin/sh
+# Behaves like nvcc in the ways that matter here, and builds the emulated library
+echo "$@" >> "$(dirname "$0")/calls"
+[ "$1" = --version ] && { echo fake; exit 0; }
+touch "$TMPDIR/x" 2>/dev/null || { echo "nvcc fatal   : Could not open output file '$TMPDIR/x'" >&2; exit 1; }
+case "$*" in *-arch=native*) echo "nvcc fatal   : Unsupported gpu architecture 'native'" >&2; exit 1;; esac
+for a; do case "$a" in *.cu) src=$a;; *.so) out=$a;; esac; done
+exec g++ -O1 -std=c++17 -shared -fPIC -fopenmp -pthread -DRC_EMULATE_CUDA -x c++ "$src" -o "$out"
+"""
+
+
+def test_cuda_build_survives_a_missing_tmpdir_and_an_unknown_arch(tmp_path):
+    nvcc = tmp_path / "nvcc"
+    nvcc.write_text(FAKE_NVCC)
+    nvcc.chmod(0o755)
+    code = ("from radiomics_cuda import _native as n; print(n.build('cuda')); "
+            "print(n.Library('cuda').device_count())")
+    env = dict(PATH="/usr/local/bin:/usr/bin:/bin", NVCC=str(nvcc), TMPDIR="/scratch/no_such_job",
+               PYTHONPATH=str(ROOT / "src"), RADIOMICS_CUDA_BUILD=str(tmp_path / "build"))
+    r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
+    assert r.returncode == 0 and r.stdout.split()[-1] == "1", r.stderr
+    assert "-arch=all-major" in (tmp_path / "calls").read_text().splitlines()[-1]
+    assert not list((tmp_path / "build").glob("tmp_*"))

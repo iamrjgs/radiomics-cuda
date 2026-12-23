@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -24,11 +25,24 @@ def library(target):
     return BUILD / f"libradiomics_{target}.so"
 
 
+def _compile(cmd, log):
+    # Compilers get a temporary folder next to the output. On clusters $TMPDIR often names a job
+    # folder that does not exist (for example inside a container), and nvcc then gives up.
+    with tempfile.TemporaryDirectory(dir=BUILD, prefix="tmp_") as tmp:
+        r = subprocess.run(cmd, capture_output=True, text=True, env={**os.environ, "TMPDIR": tmp})
+    log.append(f"$ {' '.join(cmd)}\nexit code {r.returncode}\n{r.stdout}{r.stderr}")
+    return r
+
+
 def build(target, extra=()):
-    """Compile one backend and return the path of the library."""
+    """Compile one backend and return the path of the library.
+
+    The GPU build targets the GPUs of this machine; $RADIOMICS_CUDA_ARCH overrides that
+    (for example sm_70, or all-major for a library that runs elsewhere)."""
     BUILD.mkdir(parents=True, exist_ok=True)
     out = library(target)
     cxx = os.environ.get("CXX", "g++")
+    alternatives = [[]]
     if target == "cpu":
         cmd = [cxx, *CXXFLAGS, "-march=native", *extra, str(NATIVE / "cpu.cpp"), "-o", str(out)]
     elif target == "emulated":
@@ -43,12 +57,21 @@ def build(target, extra=()):
         cmd = [nvcc, "-O3", "-std=c++17", "--shared", "--fmad=false", "-Xcompiler",
                "-fPIC,-fopenmp,-ffp-contract=off", "-lgomp", *extra, str(NATIVE / "cuda.cu"),
                "-o", str(out)]
+        # Without -arch, nvcc generates code for a much older GPU generation
+        arch = os.environ.get("RADIOMICS_CUDA_ARCH")
+        alternatives = [[f"-arch={arch}"]] if arch else [["-arch=native"], ["-arch=all-major"], []]
     else:
         raise ValueError(f"unknown target {target!r}, expected one of {TARGETS}")
-    r = subprocess.run(cmd, capture_output=True, text=True)
-    out.with_suffix(".log").write_text(f"$ {' '.join(cmd)}\nexit code {r.returncode}\n{r.stdout}{r.stderr}")
+    log = []
+    for more in alternatives:
+        r = _compile([*cmd, *more], log)
+        if r.returncode and "unsupported GNU version" in r.stderr + r.stdout:
+            r = _compile([*cmd, *more, "-allow-unsupported-compiler"], log)
+        if r.returncode == 0 or "arch" not in (r.stderr + r.stdout).lower():
+            break  # only an architecture problem is worth another try
+    out.with_suffix(".log").write_text("\n".join(log))
     if r.returncode:
-        raise RuntimeError(f"{' '.join(cmd)}\n{r.stderr}")
+        raise RuntimeError("\n".join(log))
     if r.stderr.strip():
         print(r.stderr, file=sys.stderr)
     return out
