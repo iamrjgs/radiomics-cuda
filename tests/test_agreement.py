@@ -3,6 +3,8 @@
     pytest tests/test_agreement.py --tier standard
     RADIOMICS_CUDA_DEVICE=cuda pytest tests/test_agreement.py      # or emulated, cpu
 """
+import pytest
+
 from validation import cases, run
 
 
