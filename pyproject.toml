@@ -7,7 +7,7 @@ name = "radiomics-cuda"
 version = "0.1.0.dev0"
 description = "PyRadiomics' original features and voxel-based maps on the CPU or an NVIDIA GPU"
 requires-python = ">=3.10"
-dependencies = ["numpy>=2.0"]
+dependencies = ["numpy>=1.26"]
 
 [project.optional-dependencies]
 validation = ["scipy", "pytest"]
