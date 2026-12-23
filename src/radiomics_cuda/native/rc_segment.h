@@ -49,7 +49,7 @@ struct SegmentMatrices {
 namespace detail {
 
 struct Buf {  // plain host arrays behind the Arr interface
-  std::vector<double> d[12];
+  std::vector<double> d[13];
   std::vector<int> i, j;
   std::vector<uint64_t> key;
   Arr<double> arr(int k, size_t n) {
@@ -73,7 +73,8 @@ Cells to_cells(Buf& b, int rows, int cols, int col_offset, Get get) {
 inline SizeFeatures sized(Buf& b, const Cells& c, Arr<double> gl, int L) {
   int top = 1;
   for (int k = 0; k < c.n; k++) if (c.j[k] > top) top = c.j[k];
-  return size_features(c, gl, L, top, b.arr(1, L), b.arr(2, (size_t)top + 1));
+  return size_features(c, gl, L, top, b.arr(1, L), b.arr(2, (size_t)top + 1),
+                       Tables{nullptr, nullptr});
 }
 
 }  // namespace detail
@@ -107,10 +108,15 @@ inline void segment_features(const SegmentParams& P, SegmentMatrices& M, double*
       for (int k = 0; k < c.n; k++) total += c.p[k] * (P.symmetric && c.i[k] != c.j[k] ? 2 : 1);
       for (int k = 0; k < c.n; k++) c.p[k] /= total;
       b.key.resize(c.n);
-      const int steps = L < 300 ? L + 20 : 320;
+      const int steps = L < 300 ? L + 20 : 600;
+      const double span = 2 * (P.gl[L - 1] - P.gl[0]) + 1;
+      const int n_hist = span < 1e7 ? (int)span : 0;
       GlcmWork w = {b.arr(1, L), b.arr(2, L), b.arr(3, L), b.arr(4, L), b.arr(5, L), b.arr(6, L),
-                    b.arr(7, steps), b.arr(8, steps), make_arr(b.key.data()), steps};
-      glcm_direction(c, gl, L, P.Ng, P.symmetric != 0, w, make_arr(part[d].data()));
+                    b.arr(7, L), b.arr(8, L), b.arr(3, L), b.arr(9, c.n), b.arr(10, steps),
+                    b.arr(11, steps), b.arr(12, n_hist), make_arr(b.key.data()), steps, n_hist,
+                    false};
+      glcm_direction(c, gl, L, P.Ng, P.symmetric != 0, w, Tables{nullptr, nullptr}, 1,
+                     make_arr(part[d].data()));
       ok[d] = 1;
     }
     int used = 0;

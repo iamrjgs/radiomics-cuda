@@ -90,7 +90,8 @@ class MapParams(C.Structure):  # rc_voxel.h
                 ("symmetric", C.c_int), ("gldm_a", C.c_int), ("n_levels", C.c_int),
                 ("Ng", C.c_double), ("shift", C.c_double), ("voxel_volume", C.c_double),
                 ("pairs", _pv), ("n_pairs", C.c_int), ("lines", _pv), ("n_lines", C.c_int),
-                ("around", _pv), ("n_around", C.c_int), ("touch", _pv), ("n_touch", C.c_int)]
+                ("around", _pv), ("n_around", C.c_int), ("touch", _pv), ("n_touch", C.c_int),
+                ("log2n", _pd), ("inv", _pd), ("skip_mcc", C.c_int)]  # set by the library
 
 
 class SegmentParams(C.Structure):  # rc_segment.h
@@ -114,7 +115,7 @@ class Library:
         self.target = target
         self.lib = lib = C.CDLL(str(path))
         lib.rc_error.restype = C.c_char_p
-        lib.rc_maps.argtypes = [C.POINTER(MapParams), _pi, C.c_long, _pd]
+        lib.rc_maps.argtypes = [C.POINTER(MapParams), _pi, C.c_long, _pi, _pd]
         lib.rc_segment.argtypes = [C.POINTER(SegmentParams), _pd]
         lib.rc_firstorder.argtypes = [_pd, C.c_long, _pd, C.c_int, C.c_double, C.c_double, _pd]
         lib.rc_shape3d.argtypes = [_pb, C.c_int, C.c_int, C.c_int, _pd, _pd]

@@ -196,7 +196,7 @@ def stage_classes(res, device):
     import numpy as np
     from validation import cases
     from validation.preprocess import prepare
-    im, ma, sp = scan("STS_002/CT").load()
+    im, ma, sp = scan("STS_030/CT").load()  # large enough to fill the GPU
     for r in (1, 2, 3):
         p = prepare(im, ma, sp, {}, r)
         xyz = np.argwhere(p.mask)
@@ -208,8 +208,17 @@ def stage_classes(res, device):
                 g, tg, st = run_maps(p, s, device)
                 c, tc, _ = run_maps(p, s, "cpu")
                 res["timings"].append(dict(case=f"{cls} r{r}", voxels=len(xyz), cuda_s=tg, cpu_s=tc, **st))
-                compare_maps(res, f"STS_002/CT {cls} r{r}", p, s, c, g, xyz)
+                compare_maps(res, f"STS_030/CT {cls} r{r}", p, s, c, g, xyz)
             res.attempt(f"{cls} r{r}", work)
+
+        def without_mcc():
+            os.environ["RC_PROFILE_SKIP_MCC"] = "1"
+            try:
+                _, tg, st = run_maps(p, dict(classes=("glcm",), binWidth=25, kernelRadius=r), device)
+            finally:
+                del os.environ["RC_PROFILE_SKIP_MCC"]
+            res["timings"].append(dict(case=f"glcm without MCC r{r}", voxels=len(xyz), cuda_s=tg, **st))
+        res.attempt(f"glcm without MCC r{r}", without_mcc)
 
 
 def stage_large(res, device):
@@ -218,6 +227,8 @@ def stage_large(res, device):
     from validation import cases
     from validation.preprocess import prepare
     im, ma, sp = scan("STS_030/CT").load()
+    warm = prepare(im, ma, sp, {}, 1)  # the first call in a process also starts CUDA
+    res.attempt("warm-up", lambda: run_maps(warm, dict(binWidth=25), device))
     for r in (1, 2, 3):
         for masked in (True, False):
             p = prepare(im, ma, sp, {}, r)
@@ -269,6 +280,7 @@ def stage_tuning(res, device):
     from validation import cases
     from validation.preprocess import prepare
     im, ma, sp = scan("STS_030/CT").load()
+    res.attempt("warm-up", lambda: run_maps(prepare(im, ma, sp, {}, 1), dict(binWidth=25), device))
     for r in (1, 3):
         p = prepare(im, ma, sp, {}, r)
         s = dict(classes=cases.MAP_CLASSES, binWidth=25, kernelRadius=r)
@@ -347,12 +359,13 @@ class Report:
             if r.get("timings"):
                 L += ["", f"## Timings: {s['stage']}", "",
                       "| Case | Voxels | GPU s | CPU s | GPU voxels/s | Speedup | Kernel s | "
-                      "Copy s | Launches | Batch |", "|---|---|---|---|---|---|---|---|---|---|"]
+                      "Copy s | Other s | Launches | Batch |", "|---|---|---|---|---|---|---|---|---|---|---|"]
                 for t in r["timings"]:
                     g, c = t["cuda_s"], t.get("cpu_s")
                     L.append(f"| {t['case']} | {t['voxels']} | {g:.3f} | {f'{c:.3f}' if c else ''} | "
                              f"{t['voxels'] / g:,.0f} | {f'{c / g:.1f}x' if c else ''} | "
                              f"{t.get('kernel_s', 0):.3f} | {t.get('copy_back_s', 0):.3f} | "
+                             f"{g - t.get('kernel_s', 0) - t.get('copy_back_s', 0):.3f} | "
                              f"{t.get('launches', 0):.0f} | {t.get('batch', 0):.0f} |")
         return "\n".join(L) + "\n"
 
@@ -373,7 +386,8 @@ def environment(rep, device):
              "clocks.max.sm,power.limit --format=csv")
     commit = sh("git rev-parse HEAD")
     rep.files["headline.txt"] = (f"Commit `{commit[:10]}`, device `{device}`, GPU: "
-                                 f"{gpu.splitlines()[-1] if gpu else 'none'}")
+                                 f"{gpu.splitlines()[-1] if gpu else 'none'}. CPU cores used for "
+                                 f"comparison: {len(os.sched_getaffinity(0))}")
     cpu = [x for x in sh("lscpu").splitlines() if x.startswith(("Model name", "CPU(s)", "Flags"))]
     rep.files["environment.txt"] = "\n\n".join(f"### {k}\n{v}" for k, v in {
         "commit": commit, "local changes": sh("git status --short") or "none",

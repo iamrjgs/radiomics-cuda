@@ -10,16 +10,23 @@ int rc_device_count() { return 1; }
 const char* rc_error() { return ""; }
 void rc_map_stats(double out[8]) { std::fill(out, out + 8, 0.0); }
 
-int rc_maps(const MapParams* P, const int* coords, long n, double* out) {
+int rc_maps(const MapParams* host, const int* coords, long n, const int* slot, double* out) {
+  MapParams P = *host;
+  const MapTables tab(P);
+  P.tab = {tab.log2n.data(), tab.inv.empty() ? nullptr : tab.inv.data()};
+  P.skip_mcc = 0;
+  const size_t volume = (size_t)P.nz * P.ny * P.nx;
 #pragma omp parallel
   {
-    std::vector<double> scratch(map_scratch_bytes(P->radius, P->flat_axis) / 8 + 1);
+    std::vector<double> scratch(map_scratch_bytes(P.radius, P.flat_axis) / 8 + 1);
     double f[N_MAP_FEATURES];
 #pragma omp for schedule(dynamic, 64)
     for (long v = 0; v < n; v++) {
-      Arena a = {(char*)scratch.data(), 1, 0, 0};
-      voxel_features(*P, Vec3{coords[3 * v], coords[3 * v + 1], coords[3 * v + 2]}, a, make_arr(f));
-      for (int k = 0; k < N_MAP_FEATURES; k++) out[(size_t)k * n + v] = f[k];
+      const Vec3 c = {coords[3 * v], coords[3 * v + 1], coords[3 * v + 2]};
+      voxel_features(P, c, Arena{(char*)scratch.data(), 1, 0, 0}, make_arr(f));
+      const size_t at = ((size_t)c.z * P.ny + c.y) * P.nx + c.x;
+      for (int k = 0; k < N_MAP_FEATURES; k++)
+        if (slot[k] >= 0) out[slot[k] * volume + at] = f[k];
     }
   }
   return 0;

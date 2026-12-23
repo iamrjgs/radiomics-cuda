@@ -1,4 +1,4 @@
-// GPU backend. PRELIMINARY: compiled for the device and run in emulation, never on a real GPU.
+// GPU backend.
 //
 // Maps: one thread per voxel, each running voxel_features() from rc_voxel.h, the same function
 // the CPU backend uses. Threads share only read-only input, so there are no locks or atomics.
@@ -116,7 +116,7 @@ __global__ void map_kernel(MapParams P, const int* coords, long n, long stride, 
   voxel_features(P, c, mem, make_arr(out + v, (size_t)stride));
 }
 
-int rc_maps(const MapParams* host, const int* coords, long n, double* out) {
+int rc_maps(const MapParams* host, const int* coords, long n, const int* slot, double* out) {
   return guarded([&] {
     std::fill(g_stats, g_stats + 8, 0.0);
     Clock clock;
@@ -129,6 +129,10 @@ int rc_maps(const MapParams* host, const int* coords, long n, double* out) {
         touch(P.touch, P.n_touch);
     P.image = image.p; P.levels = levels.p; P.use = use.p;
     P.pairs = pairs.p; P.lines = lines.p; P.around = around.p; P.touch = touch.p;
+    const MapTables tab(P);
+    Dev<double> log2n(tab.log2n.data(), tab.log2n.size()), inv(tab.inv.data(), tab.inv.size());
+    P.tab = {log2n.p, tab.inv.empty() ? nullptr : inv.p};
+    P.skip_mcc = (int)env_or("RC_PROFILE_SKIP_MCC", 0);
 
     // As many voxels at once as fit in 80% of the free memory
     const size_t per_voxel = map_scratch_bytes(P.radius, P.flat_axis) +
@@ -155,8 +159,15 @@ int rc_maps(const MapParams* host, const int* coords, long n, double* out) {
       g_stats[1] += clock.lap();
       result.get(host_result.data(), host_result.size());
       g_stats[2] += clock.lap();
-      for (int f = 0; f < N_MAP_FEATURES; f++)
-        std::copy_n(&host_result[(size_t)f * batch], m, out + (size_t)f * n + at);
+      const int* c = coords + 3 * at;
+#pragma omp parallel for schedule(dynamic)
+      for (int f = 0; f < N_MAP_FEATURES; f++) {
+        if (slot[f] < 0) continue;
+        double* to = out + slot[f] * N;
+        const double* from = &host_result[(size_t)f * batch];
+        for (long v = 0; v < m; v++)
+          to[((size_t)c[3 * v] * P.ny + c[3 * v + 1]) * P.nx + c[3 * v + 2]] = from[v];
+      }
       g_stats[3] += clock.lap();
       g_stats[5]++;
     }

@@ -1,6 +1,6 @@
 """radiomics-cuda: PyRadiomics' original features on the CPU or an NVIDIA GPU.
 
-Backends: "cpu" (OpenMP), "cuda" (preliminary, see README) and "emulated" (the GPU source run
+Backends: "cpu" (OpenMP), "cuda" and "emulated" (the GPU source run
 on the CPU, for testing). Choose with ``device=`` or $RADIOMICS_CUDA_DEVICE.
 """
 from __future__ import annotations
@@ -149,7 +149,8 @@ def extract_feature_maps(image, mask, spacing, settings, *, voxels=None, device=
     ``maskedKernel``. With maskedKernel=True, gray levels are binned over the ROI and only
     ROI voxels count inside each kernel; with False, over the whole (cropped) image.
     voxels      optional (N, 3) int array of ROI voxels to compute; default: all of them
-    returns     {"glcm_Contrast": float array shaped like image, ...}; 0 where not computed
+    returns     {"glcm_Contrast": float array shaped like image, ...}; 0 where not computed.
+                The maps are views of one array: copy() the ones you keep if memory is tight
     """
     _check(settings)
     if settings.get("weightingNorm") is not None:
@@ -164,7 +165,7 @@ def extract_feature_maps(image, mask, spacing, settings, *, voxels=None, device=
         raise ValueError("the mask is empty")
     use = mask if settings.get("maskedKernel", True) else np.ones(image.shape, bool)
     levels = _discretise(image, use, settings)
-    gl = np.unique(levels[use])
+    gl = np.flatnonzero(np.bincount(levels[use]))
     xyz = np.argwhere(mask) if voxels is None else np.asarray(voxels)
     if not mask[tuple(xyz.T)].all():
         raise ValueError("voxels must lie inside the mask")
@@ -181,13 +182,12 @@ def extract_feature_maps(image, mask, spacing, settings, *, voxels=None, device=
         gldm_a=int(settings.get("gldm_a", 0)), n_levels=len(gl), Ng=float(gl[-1]),
         shift=settings.get("voxelArrayShift", 0), voxel_volume=float(np.prod(spacing)))
     _set_offsets(P, geo)
-    out = np.empty((len(MAP_FEATURES), len(xyz)))
-    lib.call("rc_maps", C.byref(P), N.ptr(xyz, N._pi), len(xyz), N.ptr(out, N._pd))
-    maps = {}
-    for k, v in _pick(out, classes).items():
-        maps[k] = np.zeros(image.shape)
-        maps[k][tuple(xyz.T)] = v
-    return maps
+    names = [n for n in MAP_FEATURES if n.split("_")[0] in classes]
+    slot = np.array([names.index(n) if n in names else -1 for n in MAP_FEATURES], np.int32)
+    # Zeroed memory is handed out lazily, and the library fills it from several threads
+    out = np.zeros((len(names), *image.shape))
+    lib.call("rc_maps", C.byref(P), N.ptr(xyz, N._pi), len(xyz), N.ptr(slot, N._pi), N.ptr(out, N._pd))
+    return dict(zip(names, out))
 
 
 # ------------------------------------------------------------------ shape

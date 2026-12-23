@@ -6,7 +6,7 @@ in parallel. [How the maps work](docs/feature-maps.md).
 | Backend | Status |
 |---|---|
 | `cpu` | Matches PyRadiomics on every check run so far |
-| `cuda` | **Preliminary: never run on a real GPU.** Compiles to NVIDIA code with clang; passes the checks in emulation |
+| `cuda` | Commit `e300d4e` matched PyRadiomics on a V100 (quick check) and an A100 (standard tier). Later kernel changes have only been checked in emulation so far |
 | `emulated` | The GPU source run on the CPU. For testing only |
 
 ```python
