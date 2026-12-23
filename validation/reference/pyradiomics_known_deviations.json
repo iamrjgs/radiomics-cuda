@@ -1,0 +1,10 @@
+{
+ "shape_LeastAxisLength": {
+  "configs": ["digital/"],
+  "reason": "PyRadiomics divides the coordinate covariance by N; the IBSI value corresponds to N-1. Only visible on the 74-voxel phantom."
+ },
+ "shape_MinorAxisLength": {
+  "configs": ["digital/"],
+  "reason": "PyRadiomics divides the coordinate covariance by N; the IBSI value corresponds to N-1. Only visible on the 74-voxel phantom."
+ }
+}
