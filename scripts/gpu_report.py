@@ -4,7 +4,8 @@
     python3 scripts/gpu_report.py            # everything
     python3 scripts/gpu_report.py --quick    # build and correctness on small cases only
 
-Upload the gpu_report_*.zip it names at the end. Failures do not stop it: each stage runs in its
+For you: results/<report name>/ with report.txt and plots. For troubleshooting: upload the
+gpu_report_*.zip named at the end. Failures do not stop it: each stage runs in its
 own process with a time limit; after a crash or hang it runs again without the guilty case. The
 zip is rewritten after every stage, so even an interrupted run leaves a usable file.
 
@@ -308,16 +309,53 @@ def stage_pyradiomics(res, device):
     out = Path(os.environ["RCUDA_REPORT_WORK"]) / "pyradiomics"
     code = run.main(["--tier", os.environ["RCUDA_REPORT_TIER"], "--out", str(out)])
     res["report"] = (out / "report.md").read_text()
+    import csv
+    with open(out / "agreement.csv") as f:
+        rows = list(csv.DictReader(f))
+    # Accuracy per feature class, for single values and for maps
+    acc = {}
+    for r in rows:
+        kind = "maps" if r["suite"] == "maps" else "values"
+        a = acc.setdefault(f"{kind} {r['feature'].split('_')[0]}", dict(
+            kind=kind, feature_class=r["feature"].split("_")[0], compared=0, failed=0,
+            worst_error=-1.0, worst_feature="", worst_case=""))
+        a["compared"] += int(r["n"])
+        a["failed"] += int(r["n_bad"]) or int(r["status"] == "fail")
+        if float(r["error"]) > a["worst_error"]:
+            a.update(worst_error=float(r["error"]), worst_feature=r["feature"],
+                     worst_case=f"{r['subject']} {r['config']}")
+    res["accuracy"] = list(acc.values())
     if code:
-        import csv
-        with open(out / "agreement.csv") as f:
-            bad = [r for r in csv.DictReader(f) if r["status"] == "fail"]
+        bad = [r for r in rows if r["status"] == "fail"]
         res["n_bad_rows"] = len(bad)
         res.fail("PyRadiomics comparison", rows=bad[:300])
 
 
+def stage_baseline(res, device):
+    """PyRadiomics' own speed for maps, from a sample of voxels of the scan used in `large`.
+    With its default maskedKernel=True."""
+    from validation import cases
+    from validation.preprocess import prepare
+    from validation.run import backend
+    im, ma, sp = scan("STS_030/CT").load()
+    pyrad = backend("pyradiomics")
+    for r in (1, 2, 3):
+        def work():
+            p = prepare(im, ma, sp, {}, r)
+            s = dict(classes=cases.MAP_CLASSES, binWidth=25, kernelRadius=r, maskedKernel=True)
+            xyz = cases.sample_coords(p.mask, 1000)
+            pyrad.maps(p, s, xyz[:20])  # warm-up
+            t = time.time()
+            pyrad.maps(p, s, xyz)
+            t = time.time() - t
+            res.setdefault("pyradiomics", []).append(dict(
+                radius=r, sampled=len(xyz), seconds=t, voxels=int(p.mask.sum()),
+                estimated_full_s=t / len(xyz) * int(p.mask.sum())))
+        res.attempt(f"PyRadiomics r{r}", work)
+
+
 STAGES = {f.__name__[6:]: f for f in (stage_small, stage_classes, stage_whole_roi, stage_large,
-                                      stage_tuning, stage_pyradiomics)}
+                                      stage_tuning, stage_baseline, stage_pyradiomics)}
 
 
 def child(name, device, out):
@@ -554,7 +592,15 @@ def main():
     finally:
         rep.write()
     bad = [s["stage"] for s in rep.stages if s["status"] != "ok"]
+    results = None
+    try:
+        import plot_report
+        results = plot_report.make(rep.path)
+    except Exception:
+        print("Could not make the plots:\n" + traceback.format_exc())
     print(f"\n{'Problems in: ' + ', '.join(bad) if bad else 'Everything passed.'}")
+    if results:
+        print(f"Your results (report.txt and plots): {results}")
     print(f"Upload this file: {rep.path}  ({rep.path.stat().st_size / 1024:.0f} KB)")
     return 1 if bad else 0
 
